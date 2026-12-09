@@ -2,120 +2,107 @@
 #include <Wire.h>
 #include <Servo.h>
 
-// =====================================================================
-//  MUDANÇAS DESTA VERSÃO (procure por [v3])
-//  1. Seguir linha com correção gradual: começa virando de leve e só
-//     aumenta se o sensor continuar no preto (3 níveis). Assim que o
-//     sensor sai do preto, para de virar e a próxima correção começa
-//     de novo pelo nível leve.
-//  2. Enquanto algum sensor de linha está no preto (robô virando), o
-//     ultrassônico e os sensores de cor não são lidos: o loop fica só
-//     lendo E1/D1, sem nenhuma espera.
-//  3. Removido o #define limiar_a0_prata duplicado.
-// =====================================================================
-
-// Coloque 1 para calibrar: o robô fica parado e imprime as leituras
-#define MODO_DEBUG 0
-
 // ================== CONFIGURAÇÕES ==================
 #define endereco_multiplexador 0x70
 
-// --- SERVOS DE MOVIMENTO ---
+// --- SERVOS DE MOVIMENTO (VELOCIDADE REDUZIDA PARA LEITURA DE COR) ---
 #define pino_servo_esquerdo 3
 #define pino_servo_direito 2
 
-#define servo_esquerdo_frente 100
-#define servo_esquerdo_tras 80
+#define servo_esquerdo_frente 96     
+#define servo_esquerdo_tras 84       
 #define servo_esquerdo_parado 90
 
-#define servo_direito_frente 78
-#define servo_direito_tras 102
+#define servo_direito_frente 82      
+#define servo_direito_tras 98        
 #define servo_direito_parado 90
 
-// --- VELOCIDADE PARA CURVAS (giros do verde e desvio) ---
-#define servo_esquerdo_curva_frente 135
-#define servo_esquerdo_curva_tras 45
+// --- VELOCIDADE PARA CURVAS ---
+#define servo_esquerdo_curva_frente 118  
+#define servo_esquerdo_curva_tras 62     
 
-#define servo_direito_curva_frente 45
-#define servo_direito_curva_tras 135
-
-// --- [v3] CORREÇÃO GRADUAL AO SEGUIR LINHA ---
-// Velocidades em "graus a partir do parado": positivo = para frente,
-// negativo = para trás. Para comparar: andando reto, o esquerdo usa 10
-// e o direito 12.
-// Nível 1 - curva suave: roda de dentro parada
-#define n1_fora 12
-#define n1_dentro 0
-// Nível 2 - curva média: roda de dentro para trás, devagar
-#define n2_fora 15
-#define n2_dentro -8
-// Nível 3 - curva fechada: gira no lugar
-#define n3_fora 20
-#define n3_dentro -20
-// Tempo com o sensor no preto para subir de nível (ms)
-#define tempo_nivel_2 80
-#define tempo_nivel_3 200
-
-// true = segue reto quando E1 e D1 veem preto juntos (regra da OBR
-// para cruzamento sem verde). false = vira para o lado da última correção.
-#define cruzamento_segue_reto true
+#define servo_direito_curva_frente 62    
+#define servo_direito_curva_tras 118     
 
 // --- SERVO DA GARRA (360 GRAUS) ---
-#define pino_servo_garra 6
+#define pino_servo_garra 6 
 
 // --- SENSOR ULTRASSÔNICO (OBSTÁCULOS OBR) ---
 #define pino_trig 10
 #define pino_echo 11
 #define distancia_obstaculo 12       // Distância (em cm) para iniciar o desvio
 
-// --- TEMPOS DO DESVIO DE OBSTÁCULO (CALIBRADOS PARA CAIXA DE 12cm L x 10cm G) ---
-#define tempo_desvio_giro_90 480
-#define tempo_desvio_lado 1100
-#define tempo_desvio_frente 1600
-#define tempo_busca_linha_max 2500
+// --- TEMPOS DO DESVIO DE OBSTÁCULO ---
+#define tempo_desvio_giro_90 560     
+#define tempo_desvio_lado 1350       
+#define tempo_desvio_frente 1950     
+#define tempo_busca_linha_max 3000   
 
-// --- TEMPOS DE CONFIRMAÇÃO DE COR ---
-#define tempo_avanco_cor 80          // anda mais um pouco após ver a 1ª cor (0 desliga)
-#define tempo_confirmar_cor 750      // Tempo (ms) parado em cima da cor confirmando
-#define intervalo_amostra_cor 100
-#define leituras_minimas_cor 3
+// --- DETECÇÃO DE DANÇA / CRUZAMENTO + AVANÇO PARA SENSOR DE COR TRASEIRO ---
+#define tempo_janela_danca 500         
+#define trocas_para_danca 2            
+#define tempo_parada_antes_procura 150 
+#define tempo_avanco_procura_cor 300   
+#define tempo_cego_cruzamento 800      
 
-// --- GIROS DO VERDE: tempo "cego" + giro até achar a linha + tempo máximo ---
-#define tempo_giro_cego_90 250
-#define tempo_giro_max_90 600
-#define tempo_giro_cego_180 800
-#define tempo_giro_max_180 1400
+// --- TEMPOS DE CONFIRMAÇÃO DE COR (SEGUE-LINHA 100% DESLIGADO) ---
+#define tempo_confirmar_cor 2000     // Tempo (ms) andando RETO confirmando cor (ajuste entre 2000 e 3000)
+#define intervalo_amostra_cor 40     // Faz leituras a cada 40ms enquanto anda reto
+#define leituras_minimas_cor 3       // Mínimo de leituras acumuladas da mesma cor para confirmar
+
+// --- MÓDULO DE SEGURANÇA DA FITA PRATA ---
+#define tempo_pos_preto_prata 200    
+#define tempo_confirmar_prata 550    
+#define intervalo_amostra_prata 80   
+#define leituras_minimas_prata 3     
+#define tempo_cego_prata 600         
 
 // --- TEMPOS E DELAYS GERAIS ---
-#define tempo_parada 200
-#define tempo_escapar_verde 250      // usado para sair de cima do vermelho
-#define tempo_cego_cores 1000        // cooldown das cores
-#define tempo_cego_prata 1000        // cooldown da prata
-#define delay_fita_reflexiva 800
+#define tempo_giro_90 560            
+#define tempo_giro_180 1800          
+#define tempo_parada 200           
+#define tempo_escapar_verde 350    
+#define tempo_cego_cores 1000        
+#define tempo_cego_rejeicao 300      
+#define delay_fita_reflexiva 1000   
 
 // --- PINOS DOS SENSORES DE LINHA E RESGATE ---
 #define E1 4
 #define D1 5
-#define pino_sensor_resgate A0     // Sensor analógico central
+#define pino_sensor_resgate A0       // Sensor analógico central
 
 // --- CANAIS DO MULTIPLEXADOR ---
-#define canal_esquerdo 1
-#define canal_direito 0
+#define canal_esquerdo 1 
+#define canal_direito 0  
 
-// --- PRATA (A0) ---
-#define amostras_media_a0 8          // leituras por média
-#define intervalo_amostra_prata 10   // ms entre confirmações
-#define leituras_minimas_prata 4     // confirmações seguidas
+// --- LIMITES DO SENSOR DE RESGATE (A0) + TRAVA DE LUZ PRATA ---
+#define limiar_a0_min_prata 16       
+#define limiar_a0_max_prata 24       
 
-// --- LIMITES DE COR E A0 (gerados pelo código de calibração) ---
-#define c_min_cor 279
-#define c_max_cor 892
-#define verde_pg_min 36
-#define verde_margem 1
-#define vermelho_pr_min 33
-#define vermelho_margem 1
-#define limiar_a0_prata 25
-#define limiar_a0_preto 21
+#define luz_prata_min_esq 600
+#define luz_prata_max_esq 1050
+#define luz_prata_min_dir 650
+#define luz_prata_max_dir 1250
+
+// --- CALIBRAÇÃO INDIVIDUAL: SENSOR ESQUERDO (CANAL 1) ---
+#define luz_min_esq 345
+#define luz_max_esq 650
+#define gn_verde_esq 0.80
+#define diff_gr_verde_esq 15
+#define diff_gb_verde_esq 12
+#define rn_vermelho_esq 0.84
+#define diff_rg_vermelho_esq 20
+#define diff_rb_vermelho_esq 20
+
+// --- CALIBRAÇÃO INDIVIDUAL: SENSOR DIREITO (CANAL 0) ---
+#define luz_min_dir 360
+#define luz_max_dir 800
+#define gn_verde_dir 0.80
+#define diff_gr_verde_dir 20
+#define diff_gb_verde_dir 16
+#define rn_vermelho_dir 0.84
+#define diff_rg_vermelho_dir 25
+#define diff_rb_vermelho_dir 25
 
 // ================== OBJETOS E VARIÁVEIS ==================
 Servo servoE, servoD, servoGarra;
@@ -125,7 +112,9 @@ Adafruit_TCS34725 sensorD = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_24MS, TCS
 
 enum Estado {
   SEGUIR_LINHA,
+  PROCURA_COR_CRUZAMENTO,
   CONFIRMA_COR,
+  CONFIRMA_PRATA,
   PARADO_VERMELHO,
   GIRANDO_ESQUERDA,
   GIRANDO_DIREITA,
@@ -137,30 +126,42 @@ enum Estado {
 Estado estadoAtual = SEGUIR_LINHA;
 enum DirecaoMemoria { NENHUMA, ESQ, DIR };
 DirecaoMemoria ultimaDirecao = NENHUMA;
-DirecaoMemoria ladoCorrecao = NENHUMA;   // [v3] lado da correção em andamento
-unsigned long tInicioCorrecao = 0;       // [v3] quando o sensor entrou no preto
+DirecaoMemoria ultimoLadoDanca = NENHUMA;
 
 unsigned long tCor = 0;
 unsigned long tEstado = 0;
-unsigned long tCooldownCor = 0;
+unsigned long tCooldown = 0; 
+unsigned long duracaoCooldownCor = tempo_cego_cores;
 unsigned long tCooldownPrata = 0;
+unsigned long tCooldownCruzamento = 0;
 unsigned long tAmostraCor = 0;
 unsigned long tAmostraPrata = 0;
+unsigned long tAmostraProcura = 0;
+unsigned long tSensorDesligado = 0;
+unsigned long tUltimaLinhaPreta = 0;
+unsigned long tUltimaTrocaLado = 0;
+unsigned long tDoisPretos = 0;
 
-int contadorFitaPrata = 0;
+int contadorFitaPrata = 0; 
 int confirmacoesPrata = 0;
+int contPrataConfirmada = 0;
 int confirmacoesObstaculo = 0;
 int etapaDesvio = 0;
-int etapaGiro = 0;                  // 0 = girando, 1 = parada final
-const int intervaloCor = 70;
+int trocasDeLado = 0;
+int confirmacoesCorAvanco = 0;
+const int intervaloCor = 40;         
 
 int contVerdeE = 0;
 int contVerdeD = 0;
-int contVermelho = 0;
+int contVermelhoE = 0;
+int contVermelhoD = 0;
 
 bool viuVerdeE = false;
 bool viuVerdeD = false;
-bool viuVermelho = false;
+bool viuVermelhoE = false;
+bool viuVermelhoD = false;
+uint16_t ultimaLuzE = 1500;
+uint16_t ultimaLuzD = 1500;
 
 // ================== FUNÇÕES ==================
 
@@ -170,6 +171,17 @@ void selecionarCanal(uint8_t canal) {
   Wire.endTransmission();
 }
 
+void iniciarCooldownCor(unsigned long tempoMs) {
+  tCooldown = millis();
+  duracaoCooldownCor = tempoMs;
+}
+
+void resetarDetectorDanca() {
+  trocasDeLado = 0;
+  ultimoLadoDanca = NENHUMA;
+  tDoisPretos = 0;
+}
+
 // ---------- LEITURA DO ULTRASSÔNICO ----------
 long lerDistanciaCM() {
   digitalWrite(pino_trig, LOW);
@@ -177,27 +189,18 @@ long lerDistanciaCM() {
   digitalWrite(pino_trig, HIGH);
   delayMicroseconds(10);
   digitalWrite(pino_trig, LOW);
-
+  
   long duracao = pulseIn(pino_echo, HIGH, 4000);
-  if (duracao == 0) return 999;
+  if (duracao == 0) return 999; 
   return duracao * 0.034 / 2;
-}
-
-// ---------- LEITURA DO A0 COM MÉDIA ----------
-int lerA0Media() {
-  long soma = 0;
-  for (int i = 0; i < amostras_media_a0; i++) {
-    soma += analogRead(pino_sensor_resgate);
-  }
-  return soma / amostras_media_a0;
 }
 
 // ---------- GARRA 360 COM DETACH ----------
 void abrirGarra() {
   servoGarra.attach(pino_servo_garra);
   servoGarra.write(180);
-  delay(600);
-  servoGarra.write(90);
+  delay(600);            
+  servoGarra.write(90);  
   delay(50);
   servoGarra.detach();
 }
@@ -205,8 +208,8 @@ void abrirGarra() {
 void fecharGarra() {
   servoGarra.attach(pino_servo_garra);
   servoGarra.write(0);
-  delay(700);
-  servoGarra.write(90);
+  delay(700);            
+  servoGarra.write(90);  
   delay(50);
   servoGarra.detach();
 }
@@ -228,176 +231,174 @@ void parar() {
   servoE.write(servo_esquerdo_parado);
   servoD.write(servo_direito_parado);
 }
-
-// [v3] Velocidade de cada roda: positivo = frente, negativo = trás
-void rodas(int vE, int vD) {
-  servoE.write(servo_esquerdo_parado + vE);
-  servoD.write(servo_direito_parado - vD);
+void esquerda_linha() {
+  servoE.write(servo_esquerdo_curva_tras);
+  servoD.write(servo_direito_curva_frente);
+}
+void direita_linha() {
+  servoE.write(servo_esquerdo_curva_frente);
+  servoD.write(servo_direito_curva_tras);
 }
 
-// [v3] Correção gradual: quanto mais tempo o sensor fica no preto,
-// mais forte a curva. Chamada a cada volta do loop, sem espera.
-void corrigir(bool paraEsquerda) {
-  DirecaoMemoria lado = paraEsquerda ? ESQ : DIR;
-
-  if (ladoCorrecao != lado) {      // começou agora (ou trocou de lado)
-    ladoCorrecao = lado;
-    tInicioCorrecao = millis();
-  }
-
-  unsigned long dt = millis() - tInicioCorrecao;
-  int fora, dentro;
-  if (dt < tempo_nivel_2)      { fora = n1_fora; dentro = n1_dentro; }
-  else if (dt < tempo_nivel_3) { fora = n2_fora; dentro = n2_dentro; }
-  else                         { fora = n3_fora; dentro = n3_dentro; }
-
-  if (paraEsquerda) rodas(dentro, fora);   // virando p/ esquerda: a roda esquerda é a de dentro
-  else              rodas(fora, dentro);
-
-  ultimaDirecao = lado;
-}
-
-// ---------- LEITURA DE COR ----------
+// ---------- LEITURA INDIVIDUAL DOS SENSORES DE COR ----------
 void limparCores() {
   viuVerdeE = false;
   viuVerdeD = false;
-  viuVermelho = false;
+  viuVermelhoE = false;
+  viuVermelhoD = false;
 }
 
-void lerBruto(Adafruit_TCS34725 &sensor, uint8_t canal,
-              uint16_t &c, uint16_t &r, uint16_t &g, uint16_t &b) {
-  selecionarCanal(canal);
-  c = sensor.read16(TCS34725_CDATAL);
-  r = sensor.read16(TCS34725_RDATAL);
-  g = sensor.read16(TCS34725_GDATAL);
-  b = sensor.read16(TCS34725_BDATAL);
-}
+void lerSensorEsquerdo() {
+  selecionarCanal(canal_esquerdo);
 
-void lerSensorCorRapido(Adafruit_TCS34725 &sensor, uint8_t canal, bool &verde, bool &vermelho) {
-  uint16_t c, r, g, b;
-  lerBruto(sensor, canal, c, r, g, b);
+  uint16_t c = sensorE.read16(TCS34725_CDATAL);
+  uint16_t r = sensorE.read16(TCS34725_RDATAL);
+  uint16_t g = sensorE.read16(TCS34725_GDATAL);
+  uint16_t b = sensorE.read16(TCS34725_BDATAL);
 
-  // Preto (escuro demais) ou branco (claro demais): não é cor
-  if (c < c_min_cor || c > c_max_cor) return;
+  ultimaLuzE = c;
 
-  uint32_t soma = (uint32_t)r + g + b;
-  if (soma == 0) return;
+  if (c < luz_min_esq || c > luz_max_esq) return;
 
-  uint8_t pr = r * 100UL / soma;
-  uint8_t pg = g * 100UL / soma;
-  uint8_t pb = b * 100UL / soma;
+  float rn = (float)r / c;
+  float gn = (float)g / c;
 
-  if (pg >= verde_pg_min && pg >= pr + verde_margem && pg >= pb + verde_margem) {
-    verde = true;
+  if (gn >= gn_verde_esq && g > (r + diff_gr_verde_esq) && g > (b + diff_gb_verde_esq)) {
+    viuVerdeE = true;
     return;
   }
 
-  if (pr >= vermelho_pr_min && pr >= pg + vermelho_margem && pr >= pb + vermelho_margem) {
-    vermelho = true;
+  if (rn >= rn_vermelho_esq && r > (g + diff_rg_vermelho_esq) && r > (b + diff_rb_vermelho_esq)) {
+    viuVermelhoE = true;
+    return;
+  }
+}
+
+void lerSensorDireito() {
+  selecionarCanal(canal_direito);
+
+  uint16_t c = sensorD.read16(TCS34725_CDATAL);
+  uint16_t r = sensorD.read16(TCS34725_RDATAL);
+  uint16_t g = sensorD.read16(TCS34725_GDATAL);
+  uint16_t b = sensorD.read16(TCS34725_BDATAL);
+
+  ultimaLuzD = c;
+
+  if (c < luz_min_dir || c > luz_max_dir) return;
+
+  float rn = (float)r / c;
+  float gn = (float)g / c;
+
+  if (gn >= gn_verde_dir && g > (r + diff_gr_verde_dir) && g > (b + diff_gb_verde_dir)) {
+    viuVerdeD = true;
+    return;
+  }
+
+  if (rn >= rn_vermelho_dir && r > (g + diff_rg_vermelho_dir) && r > (b + diff_rb_vermelho_dir)) {
+    viuVermelhoD = true;
     return;
   }
 }
 
 void atualizarCores() {
-  limparCores();
-  lerSensorCorRapido(sensorE, canal_esquerdo, viuVerdeE, viuVermelho);
-  lerSensorCorRapido(sensorD, canal_direito, viuVerdeD, viuVermelho);
+  limparCores(); 
+  lerSensorEsquerdo();
+  lerSensorDireito();
 }
 
-// ---------- MODO DEBUG (CALIBRAÇÃO) ----------
-void imprimirSensorCor(const char *nome, Adafruit_TCS34725 &sensor, uint8_t canal) {
-  uint16_t c, r, g, b;
-  lerBruto(sensor, canal, c, r, g, b);
-  uint32_t soma = (uint32_t)r + g + b;
-  if (soma == 0) soma = 1;
-
-  Serial.print(nome);
-  Serial.print(F(" C="));   Serial.print(c);
-  Serial.print(F(" R%="));  Serial.print(r * 100UL / soma);
-  Serial.print(F(" G%="));  Serial.print(g * 100UL / soma);
-  Serial.print(F(" B%="));  Serial.print(b * 100UL / soma);
-  Serial.print(F(" | "));
-}
-
-void modoDebug() {
-  static unsigned long tDebug = 0;
-  parar();
-  if (millis() - tDebug < 300) return;
-  tDebug = millis();
-
-  imprimirSensorCor("ESQ", sensorE, canal_esquerdo);
-  imprimirSensorCor("DIR", sensorD, canal_direito);
-  Serial.print(F("A0="));    Serial.print(lerA0Media());
-  Serial.print(F(" E1="));   Serial.print(digitalRead(E1));
-  Serial.print(F(" D1="));   Serial.print(digitalRead(D1));
-  Serial.print(F(" dist=")); Serial.println(lerDistanciaCM());
-}
-
-// ---------- [v3] SEGUE LINHA COM CORREÇÃO GRADUAL ----------
+// ---------- SEGUE LINHA COM DETECTOR DE DANÇA E CRUZAMENTO ----------
 void seguirLinha() {
   bool sE1 = digitalRead(E1);
   bool sD1 = digitalRead(D1);
+  unsigned long agora = millis();
 
   if (sE1 && sD1) {
-    // Cruzamento sem verde
-    if (cruzamento_segue_reto) {
-      ladoCorrecao = NENHUMA;
+    if (tDoisPretos == 0) tDoisPretos = agora;
+  } else {
+    tDoisPretos = 0;
+  }
+
+  if (sE1 && !sD1) {
+    if (ultimoLadoDanca == DIR && (agora - tUltimaTrocaLado <= tempo_janela_danca)) {
+      trocasDeLado++;
+      ultimoLadoDanca = ESQ;
+      tUltimaTrocaLado = agora;
+    } else if (ultimoLadoDanca != ESQ) {
+      trocasDeLado = 0;
+      ultimoLadoDanca = ESQ;
+      tUltimaTrocaLado = agora;
+    }
+  } 
+  else if (sD1 && !sE1) {
+    if (ultimoLadoDanca == ESQ && (agora - tUltimaTrocaLado <= tempo_janela_danca)) {
+      trocasDeLado++;
+      ultimoLadoDanca = DIR;
+      tUltimaTrocaLado = agora;
+    } else if (ultimoLadoDanca != DIR) {
+      trocasDeLado = 0;
+      ultimoLadoDanca = DIR;
+      tUltimaTrocaLado = agora;
+    }
+  } 
+  else if (!sE1 && !sD1) {
+    if (ultimoLadoDanca != NENHUMA && (agora - tUltimaTrocaLado > tempo_janela_danca)) {
+      trocasDeLado = 0;
+      ultimoLadoDanca = NENHUMA;
+    }
+  }
+
+  if ((agora - tCooldownCruzamento > tempo_cego_cruzamento) && (agora - tCooldown > duracaoCooldownCor)) {
+    bool cruzamentoDuplo = (sE1 && sD1 && tDoisPretos > 0 && (agora - tDoisPretos >= 25));
+    bool dancando = (trocasDeLado >= trocas_para_danca);
+
+    if (cruzamentoDuplo || dancando) {
+      parar();
+      if (dancando) Serial.println("DANCA DETECTADA -> PROCURANDO COR A FRENTE");
+      else          Serial.println("CRUZAMENTO (E1+D1) -> PROCURANDO COR A FRENTE");
+
+      resetarDetectorDanca();
+      limparCores();
+      contVerdeE = 0;
+      contVerdeD = 0;
+      contVermelhoE = 0;
+      contVermelhoD = 0;
+      confirmacoesCorAvanco = 0;
+      tEstado = agora;
+      tAmostraProcura = agora;
+      estadoAtual = PROCURA_COR_CRUZAMENTO;
+      return;
+    }
+  }
+
+  if (sE1 && sD1) {
+    if (ultimaDirecao == ESQ) {
+      esquerda_linha(); 
+      return;
+    } 
+    else if (ultimaDirecao == DIR) {
+      direita_linha(); 
+      return;
+    } 
+    else {
       frente();
       return;
     }
-    if (ultimaDirecao == ESQ) { corrigir(true);  return; }
-    if (ultimaDirecao == DIR) { corrigir(false); return; }
-    ladoCorrecao = NENHUMA;
-    frente();
+  }
+
+  if (sD1) {
+    direita_linha();
+    ultimaDirecao = DIR;
     return;
   }
 
-  if (sD1) { corrigir(false); return; }
-  if (sE1) { corrigir(true);  return; }
+  if (sE1) {
+    esquerda_linha();
+    ultimaDirecao = ESQ;
+    return;
+  }
 
-  // Os dois no branco: linha centralizada, a próxima correção recomeça leve
-  ladoCorrecao = NENHUMA;
   frente();
   ultimaDirecao = NENHUMA;
-}
-
-// ---------- AUXILIARES DE GIRO (VERDE) ----------
-void iniciarGiro(Estado novoEstado) {
-  estadoAtual = novoEstado;
-  etapaGiro = 0;
-  tEstado = millis();
-}
-
-void voltarASeguirLinha() {
-  limparCores();
-  ultimaDirecao = NENHUMA;
-  ladoCorrecao = NENHUMA;    // [v3]
-  tCooldownCor = millis();
-  estadoAtual = SEGUIR_LINHA;
-}
-
-// Gira "às cegas" por tCego, depois continua até o sensor de linha do lado
-// do giro achar o preto (ou até tMax). Em seguida para e volta a seguir linha.
-void executarGiro(bool paraEsquerda, unsigned long tCego, unsigned long tMax) {
-  unsigned long dt = millis() - tEstado;
-
-  if (etapaGiro == 0) {
-    if (paraEsquerda) esquerda(); else direita();
-
-    if (dt >= tCego) {
-      bool achouLinha = paraEsquerda ? digitalRead(E1) : digitalRead(D1);
-      if (achouLinha || dt >= tMax) {
-        etapaGiro = 1;
-        tEstado = millis();
-      }
-    }
-  }
-  else {
-    parar();
-    if (dt >= tempo_parada) {
-      voltarASeguirLinha();
-    }
-  }
 }
 
 // ---------- MÁQUINA DE ESTADOS ----------
@@ -405,86 +406,207 @@ void atualizarEstado() {
   switch (estadoAtual) {
 
     case SEGUIR_LINHA: {
-      seguirLinha();
-
-      bool sE1 = digitalRead(E1);
-      bool sD1 = digitalRead(D1);
-
-      // Prata: só é procurada com os dois sensores de linha no branco
-      if (!sE1 && !sD1 && (millis() - tCooldownPrata > tempo_cego_prata)) {
-        if (millis() - tAmostraPrata >= intervalo_amostra_prata) {
-          tAmostraPrata = millis();
-          int leituraA0 = lerA0Media();
-
-          if (leituraA0 > limiar_a0_preto && leituraA0 <= limiar_a0_prata) {
-            confirmacoesPrata++;
-            if (confirmacoesPrata >= leituras_minimas_prata) {
-              confirmacoesPrata = 0;
-              estadoAtual = PASSANDO_FITA_REFLEXIVA;
-              tEstado = millis();
-              contadorFitaPrata++;
-              return;
-            }
-          } else {
-            confirmacoesPrata = 0;
-          }
-        }
-      }
-
-      if (viuVermelho || viuVerdeE || viuVerdeD) {
-        contVerdeE = 0;
-        contVerdeD = 0;
-        contVermelho = 0;
+      // PRIORIDADE 1: Se detectou cor, DESLIGA o segue-linha antes de mexer nos motores
+      if (viuVermelhoE || viuVermelhoD || viuVerdeE || viuVerdeD) {
+        resetarDetectorDanca();
+        contVerdeE    = viuVerdeE    ? 1 : 0;
+        contVerdeD    = viuVerdeD    ? 1 : 0;
+        contVermelhoE = viuVermelhoE ? 1 : 0;
+        contVermelhoD = viuVermelhoD ? 1 : 0;
+        limparCores();
+        frente(); // Já segue reto, ignorando E1 e D1
         tEstado = millis();
         tAmostraCor = millis();
         estadoAtual = CONFIRMA_COR;
+        Serial.println("COR DETECTADA -> SEGUE LINHA DESLIGADO (CONFIRMANDO RETO)");
+        break;
       }
+
+      // Só roda o segue-linha quando NÃO está confirmando cor
+      seguirLinha();
       break;
     }
 
-    case CONFIRMA_COR: {
-      unsigned long dt = millis() - tEstado;
+    case PROCURA_COR_CRUZAMENTO: {
+      unsigned long decorrido = millis() - tEstado;
 
-      // Avança um pouco antes de parar, para o segundo sensor
-      // também chegar em cima do verde (caso da meia-volta)
-      if (dt < tempo_avanco_cor) {
-        frente();
+      if (decorrido < tempo_parada_antes_procura) {
+        parar();
         break;
       }
-      parar();
 
-      if (dt >= tempo_avanco_cor + 150 && (millis() - tAmostraCor >= intervalo_amostra_cor)) {
-        tAmostraCor = millis();
-        atualizarCores();
+      if (decorrido < tempo_parada_antes_procura + tempo_avanco_procura_cor) {
+        frente();
 
-        if (viuVermelho) contVermelho++;
-        if (viuVerdeE)   contVerdeE++;
-        if (viuVerdeD)   contVerdeD++;
+        if (millis() - tAmostraProcura >= 30) {
+          tAmostraProcura = millis();
+          atualizarCores();
+
+          if (viuVermelhoE) contVermelhoE++;
+          if (viuVermelhoD) contVermelhoD++;
+          if (viuVerdeE)    contVerdeE++;
+          if (viuVerdeD)    contVerdeD++;
+
+          if (viuVermelhoE || viuVermelhoD || viuVerdeE || viuVerdeD) {
+            confirmacoesCorAvanco++;
+            if (confirmacoesCorAvanco >= 2) {
+              // Achou cor no avanço: segue direto para confirmação reta (sem religar segue-linha)
+              limparCores();
+              frente();
+              tEstado = millis();
+              tAmostraCor = millis();
+              estadoAtual = CONFIRMA_COR;
+              Serial.println("COR NO CRUZAMENTO -> MANTENDO RETO PARA CONFIRMAR");
+              break;
+            }
+          } else {
+            confirmacoesCorAvanco = 0;
+          }
+        }
+        break;
       }
 
-      if (dt >= tempo_avanco_cor + tempo_confirmar_cor) {
-        if (contVermelho >= leituras_minimas_cor) {
+      parar();
+      unsigned long inicioParadaFinal = tempo_parada_antes_procura + tempo_avanco_procura_cor;
+
+      if (decorrido >= (inicioParadaFinal + 80) && (millis() - tAmostraProcura >= 70)) {
+        tAmostraProcura = millis();
+        atualizarCores();
+
+        if (viuVermelhoE) contVermelhoE++;
+        if (viuVermelhoD) contVermelhoD++;
+        if (viuVerdeE)    contVerdeE++;
+        if (viuVerdeD)    contVerdeD++;
+      }
+
+      if (decorrido >= (inicioParadaFinal + 360)) {
+        Serial.print("PROCURA_COR FIM -> VE:"); Serial.print(contVerdeE);
+        Serial.print(" VD:"); Serial.print(contVerdeD);
+        Serial.print(" RE:"); Serial.print(contVermelhoE);
+        Serial.print(" RD:"); Serial.println(contVermelhoD);
+
+        limparCores();
+        resetarDetectorDanca();
+
+        if (contVermelhoE >= leituras_minimas_cor || contVermelhoD >= leituras_minimas_cor) {
+          Serial.println("ACAO: PARADO_VERMELHO");
           estadoAtual = PARADO_VERMELHO;
           tEstado = millis();
-        }
+        } 
         else if (contVerdeE >= leituras_minimas_cor && contVerdeD >= leituras_minimas_cor) {
-          iniciarGiro(MEIA_VOLTA);
-        }
+          Serial.println("ACAO: MEIA_VOLTA (2 VERDES)");
+          estadoAtual = MEIA_VOLTA;
+          tEstado = millis();
+        } 
         else if (contVerdeE >= leituras_minimas_cor) {
-          iniciarGiro(GIRANDO_ESQUERDA);
-        }
+          Serial.println("ACAO: GIRANDO_ESQUERDA");
+          estadoAtual = GIRANDO_ESQUERDA;
+          tEstado = millis();
+        } 
         else if (contVerdeD >= leituras_minimas_cor) {
-          iniciarGiro(GIRANDO_DIREITA);
-        }
+          Serial.println("ACAO: GIRANDO_DIREITA");
+          estadoAtual = GIRANDO_DIREITA;
+          tEstado = millis();
+        } 
         else {
-          // Falso alarme: só as cores entram em cooldown, a prata continua ativa
-          limparCores();
-          tCooldownCor = millis();
+          ultimaDirecao = NENHUMA;
+          tCooldownCruzamento = millis();
+          tUltimaLinhaPreta = millis();
           estadoAtual = SEGUIR_LINHA;
         }
       }
       break;
     }
+
+    case CONFIRMA_COR: {
+      // SEGUE-LINHA COMPLETAMENTE DESLIGADO AQUI: anda reto ignorando E1 e D1
+      frente();
+
+      // Acumula leituras de cor durante todo o trajeto reto
+      if (millis() - tAmostraCor >= intervalo_amostra_cor) {
+        tAmostraCor = millis();
+        atualizarCores();
+
+        if (viuVermelhoE) contVermelhoE++;
+        if (viuVermelhoD) contVermelhoD++;
+        if (viuVerdeE)    contVerdeE++;
+        if (viuVerdeD)    contVerdeD++;
+      }
+
+      // Só decide a ação (ou religa o segue-linha) quando acabar o tempo reto inteiro
+      if (millis() - tEstado >= tempo_confirmar_cor) {
+        parar();
+
+        Serial.print("CONFIRMA_COR FIM -> VE:"); Serial.print(contVerdeE);
+        Serial.print(" VD:"); Serial.print(contVerdeD);
+        Serial.print(" RE:"); Serial.print(contVermelhoE);
+        Serial.print(" RD:"); Serial.println(contVermelhoD);
+
+        limparCores();
+        resetarDetectorDanca();
+
+        if (contVermelhoE >= leituras_minimas_cor || contVermelhoD >= leituras_minimas_cor) {
+          Serial.println("ACAO: PARADO_VERMELHO");
+          estadoAtual = PARADO_VERMELHO;
+          tEstado = millis();
+        } 
+        else if (contVerdeE >= leituras_minimas_cor && contVerdeD >= leituras_minimas_cor) {
+          Serial.println("ACAO: MEIA_VOLTA (2 VERDES)");
+          estadoAtual = MEIA_VOLTA;
+          tEstado = millis();
+        } 
+        else if (contVerdeE >= leituras_minimas_cor) {
+          Serial.println("ACAO: GIRANDO_ESQUERDA");
+          estadoAtual = GIRANDO_ESQUERDA;
+          tEstado = millis();
+        } 
+        else if (contVerdeD >= leituras_minimas_cor) {
+          Serial.println("ACAO: GIRANDO_DIREITA");
+          estadoAtual = GIRANDO_DIREITA;
+          tEstado = millis();
+        } 
+        else {
+          // Não confirmou cor: agora sim religa o segue-linha
+          ultimaDirecao = NENHUMA;
+          iniciarCooldownCor(tempo_cego_rejeicao);
+          tCooldownCruzamento = millis();
+          tUltimaLinhaPreta = millis();
+          estadoAtual = SEGUIR_LINHA;
+          Serial.println("SEM COR CONFIRMADA -> RELIGA SEGUE LINHA");
+        }
+      }
+      break;
+    }
+
+    case CONFIRMA_PRATA:
+      parar();
+
+      if (millis() - tEstado >= 150 && (millis() - tAmostraPrata >= intervalo_amostra_prata)) {
+        tAmostraPrata = millis();
+        atualizarCores();
+
+        int leituraA0 = analogRead(pino_sensor_resgate);
+        bool a0NoPrata = (leituraA0 >= limiar_a0_min_prata && leituraA0 <= limiar_a0_max_prata);
+        bool luzNoPrata = ((ultimaLuzE >= luz_prata_min_esq && ultimaLuzE <= luz_prata_max_esq) ||
+                           (ultimaLuzD >= luz_prata_min_dir && ultimaLuzD <= luz_prata_max_dir));
+
+        if (a0NoPrata && luzNoPrata) {
+          contPrataConfirmada++;
+        }
+      }
+
+      if (millis() - tEstado >= tempo_confirmar_prata) {
+        if (contPrataConfirmada >= leituras_minimas_prata) {
+          contadorFitaPrata++;
+          estadoAtual = PASSANDO_FITA_REFLEXIVA;
+          tEstado = millis();
+        } else {
+          limparCores();
+          tCooldownPrata = millis();
+          estadoAtual = SEGUIR_LINHA;
+        }
+      }
+      break;
 
     case DESVIANDO_OBSTACULO:
       switch (etapaDesvio) {
@@ -493,7 +615,7 @@ void atualizarEstado() {
           if (millis() - tEstado >= 300) { etapaDesvio = 1; tEstado = millis(); }
           break;
 
-        case 1:
+        case 1: 
           if (millis() - tEstado < tempo_desvio_giro_90) direita();
           else if (millis() - tEstado < tempo_desvio_giro_90 + tempo_parada) parar();
           else { etapaDesvio = 2; tEstado = millis(); }
@@ -531,82 +653,120 @@ void atualizarEstado() {
           }
           break;
 
-        case 7:   // avança um pouco para passar por cima da linha
-          frente();
-          if (millis() - tEstado >= 150) { etapaDesvio = 8; tEstado = millis(); }
-          break;
-
-        case 8:
-          parar();
-          if (millis() - tEstado >= tempo_parada) { etapaDesvio = 9; tEstado = millis(); }
-          break;
-
-        case 9: { // gira p/ direita; termina antes se D1 achar a linha
-          unsigned long dt = millis() - tEstado;
-          direita();
-          if (dt >= tempo_giro_cego_90 && (digitalRead(D1) || dt >= tempo_desvio_giro_90)) {
-            etapaDesvio = 10;
-            tEstado = millis();
-          }
-          break;
-        }
-
-        case 10:
-          parar();
-          if (millis() - tEstado >= tempo_parada) {
-            voltarASeguirLinha();
+        case 7:
+          if (millis() - tEstado < 180) frente();
+          else if (millis() - tEstado < 180 + tempo_parada) parar();
+          else if (millis() - tEstado < 180 + tempo_parada + tempo_desvio_giro_90) direita();
+          else if (millis() - tEstado < 180 + tempo_parada + tempo_desvio_giro_90 + tempo_parada) parar();
+          else {
+            limparCores();
+            resetarDetectorDanca();
+            ultimaDirecao = NENHUMA;
+            iniciarCooldownCor(tempo_cego_cores);
+            tCooldownPrata = millis();
+            tCooldownCruzamento = millis();
+            tUltimaLinhaPreta = millis();
+            estadoAtual = SEGUIR_LINHA;
           }
           break;
       }
       break;
 
     case GIRANDO_ESQUERDA:
-      executarGiro(true, tempo_giro_cego_90, tempo_giro_max_90);
+      if (millis() - tEstado < tempo_giro_90) {
+        esquerda(); 
+      } else if (millis() - tEstado < tempo_giro_90 + tempo_parada) {
+        parar(); 
+      } else if (millis() - tEstado < tempo_giro_90 + tempo_parada + tempo_escapar_verde) {
+        frente(); 
+      } else {
+        limparCores();
+        resetarDetectorDanca();
+        ultimaDirecao = NENHUMA;
+        iniciarCooldownCor(tempo_cego_cores);
+        tCooldownCruzamento = millis();
+        tUltimaLinhaPreta = millis();
+        estadoAtual = SEGUIR_LINHA;
+      }
       break;
 
     case GIRANDO_DIREITA:
-      executarGiro(false, tempo_giro_cego_90, tempo_giro_max_90);
+      if (millis() - tEstado < tempo_giro_90) {
+        direita(); 
+      } else if (millis() - tEstado < tempo_giro_90 + tempo_parada) {
+        parar(); 
+      } else if (millis() - tEstado < tempo_giro_90 + tempo_parada + tempo_escapar_verde) {
+        frente(); 
+      } else {
+        limparCores();
+        resetarDetectorDanca();
+        ultimaDirecao = NENHUMA;
+        iniciarCooldownCor(tempo_cego_cores);
+        tCooldownCruzamento = millis();
+        tUltimaLinhaPreta = millis();
+        estadoAtual = SEGUIR_LINHA;
+      }
       break;
 
     case MEIA_VOLTA:
-      executarGiro(false, tempo_giro_cego_180, tempo_giro_max_180);
+      if (millis() - tEstado < tempo_giro_180) {
+        direita(); 
+      } else if (millis() - tEstado < tempo_giro_180 + tempo_parada) {
+        parar(); 
+      } else if (millis() - tEstado < tempo_giro_180 + tempo_parada + tempo_escapar_verde) {
+        frente(); 
+      } else {
+        limparCores();
+        resetarDetectorDanca();
+        ultimaDirecao = NENHUMA;
+        iniciarCooldownCor(tempo_cego_cores);
+        tCooldownCruzamento = millis();
+        tUltimaLinhaPreta = millis();
+        estadoAtual = SEGUIR_LINHA;
+      }
       break;
 
     case PASSANDO_FITA_REFLEXIVA:
-      if (millis() - tEstado < 500) {
-        parar();
-      }
-      else if (millis() - tEstado < 500 + delay_fita_reflexiva) {
-        frente();
-      }
+      if (millis() - tEstado < 200) {
+        parar(); 
+      } 
+      else if (millis() - tEstado < 200 + delay_fita_reflexiva) {
+        frente(); 
+      } 
       else {
-        parar();
-
+        parar(); 
+        
         if (contadorFitaPrata == 1) {
-          abrirGarra();
+          abrirGarra(); 
         }
         else if (contadorFitaPrata >= 2) {
-          fecharGarra();
+          fecharGarra(); 
         }
-
+        
         limparCores();
-        tCooldownCor = millis();
+        resetarDetectorDanca();
+        iniciarCooldownCor(tempo_cego_cores);
         tCooldownPrata = millis();
+        tCooldownCruzamento = millis();
+        tUltimaLinhaPreta = millis();
         estadoAtual = SEGUIR_LINHA;
       }
       break;
 
     case PARADO_VERMELHO:
-      if (millis() - tEstado < 5000) {
+      if (millis() - tEstado < 5000) { 
         parar();
       } else if (millis() - tEstado < 5000 + tempo_escapar_verde) {
-        frente();
+        frente(); 
       } else if (millis() - tEstado < 5000 + tempo_escapar_verde + tempo_parada) {
-        parar();
+        parar(); 
       } else {
         limparCores();
-        tCooldownCor = millis();
-        estadoAtual = SEGUIR_LINHA;
+        resetarDetectorDanca();
+        iniciarCooldownCor(tempo_cego_cores);
+        tCooldownCruzamento = millis();
+        tUltimaLinhaPreta = millis();
+        estadoAtual = SEGUIR_LINHA; 
       }
       break;
   }
@@ -617,60 +777,46 @@ void setup() {
   Serial.begin(9600);
   Wire.begin();
 
-  // Evita travar o robô se o I2C falhar (precisa do core AVR 1.8.13+)
-#if defined(WIRE_HAS_TIMEOUT)
-  Wire.setWireTimeout(3000, true);
-#endif
-
   servoE.attach(pino_servo_esquerdo);
   servoD.attach(pino_servo_direito);
-  parar();
+
+  servoGarra.detach(); 
 
   pinMode(E1, INPUT);
   pinMode(D1, INPUT);
+  pinMode(pino_sensor_resgate, INPUT);
 
   pinMode(pino_trig, OUTPUT);
   pinMode(pino_echo, INPUT);
 
   selecionarCanal(canal_esquerdo);
-  if (!sensorE.begin()) {
-    Serial.println(F("ERRO: sensor de cor ESQUERDO nao encontrado"));
-  }
+  sensorE.begin();
 
   selecionarCanal(canal_direito);
-  if (!sensorD.begin()) {
-    Serial.println(F("ERRO: sensor de cor DIREITO nao encontrado"));
-  }
+  sensorD.begin();
 
-  Serial.println(F("ROBO INICIADO"));
-#if MODO_DEBUG
-  Serial.println(F("MODO DEBUG: robo parado, imprimindo leituras"));
-#endif
-
-  delay(2000);
-  tCooldownCor = millis();
+  Serial.println("ROBO INICIADO - CONFIRMACAO RETA COM SEGUE-LINHA DESLIGADO");
+  
+  parar();
+  delay(2000); 
+  iniciarCooldownCor(200);
   tCooldownPrata = millis();
+  tCooldownCruzamento = millis();
+  tUltimaLinhaPreta = millis();
 }
 
 // ================== LOOP ==================
 void loop() {
-#if MODO_DEBUG
-  modoDebug();
-  return;
-#endif
-
-  // [v3] Com algum sensor de linha no preto o robô está virando:
-  // pula o ultrassônico e as cores para o loop só ler E1/D1, sem espera.
-  bool virando = digitalRead(E1) || digitalRead(D1);
-
-  if (estadoAtual == SEGUIR_LINHA && !virando && (millis() - tCor > intervaloCor)) {
+  if (estadoAtual == SEGUIR_LINHA && (millis() - tCor > intervaloCor)) {
     tCor = millis();
 
+    // 1. Checa Obstáculo
     long dist = lerDistanciaCM();
     if (dist >= 2 && dist <= distancia_obstaculo) {
       confirmacoesObstaculo++;
-      if (confirmacoesObstaculo >= 2) {
+      if (confirmacoesObstaculo >= 2) { 
         confirmacoesObstaculo = 0;
+        resetarDetectorDanca();
         etapaDesvio = 0;
         estadoAtual = DESVIANDO_OBSTACULO;
         tEstado = millis();
@@ -679,8 +825,51 @@ void loop() {
       confirmacoesObstaculo = 0;
     }
 
-    if (estadoAtual == SEGUIR_LINHA && (millis() - tCooldownCor > tempo_cego_cores)) {
+    // 2. Lê sensores de cor separadamente fora do cooldown
+    if (estadoAtual == SEGUIR_LINHA && (millis() - tCooldown > duracaoCooldownCor)) {
       atualizarCores();
+    }
+
+    // 3. Módulo de Segurança da Fita Prata
+    bool sE1 = digitalRead(E1);
+    bool sD1 = digitalRead(D1);
+    int leituraA0 = analogRead(pino_sensor_resgate);
+
+    if (sE1 || sD1) {
+      tUltimaLinhaPreta = millis();
+      confirmacoesPrata = 0;
+    }
+
+    if (leituraA0 <= 10) {
+      confirmacoesPrata = 0;
+      tSensorDesligado = millis();
+    } 
+    else if (estadoAtual == SEGUIR_LINHA &&
+             !viuVerdeE && !viuVerdeD && !viuVermelhoE && !viuVermelhoD &&
+             !sE1 && !sD1 &&
+             (millis() - tCooldown > duracaoCooldownCor) &&
+             (millis() - tCooldownPrata > tempo_cego_prata) &&
+             (millis() - tSensorDesligado > 1000) &&
+             (millis() - tUltimaLinhaPreta > tempo_pos_preto_prata)) {
+
+      bool luzNaoEhBranco = (ultimaLuzE <= luz_prata_max_esq || ultimaLuzD <= luz_prata_max_dir);
+
+      if (leituraA0 >= limiar_a0_min_prata && leituraA0 <= limiar_a0_max_prata && luzNaoEhBranco) {
+        confirmacoesPrata++;
+        if (confirmacoesPrata >= 2) {
+          confirmacoesPrata = 0;
+          resetarDetectorDanca();
+          parar();
+          contPrataConfirmada = 0;
+          tEstado = millis();
+          tAmostraPrata = millis();
+          estadoAtual = CONFIRMA_PRATA;
+        }
+      } else {
+        confirmacoesPrata = 0;
+      }
+    } else {
+      confirmacoesPrata = 0;
     }
   }
 
